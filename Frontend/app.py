@@ -1,5 +1,4 @@
 import streamlit as st
-import requests
 import json
 from datetime import datetime, timedelta, time
 import time
@@ -14,14 +13,13 @@ import calendar
 import sqlite3
 import pickle
 import random
+import hashlib
 
 try:
     import pygame
     PYGAME_AVAILABLE = True
 except ImportError:
     PYGAME_AVAILABLE = False
-
-API_URL = "http://127.0.0.1:8000"
 
 # ---------- File Paths ----------
 ALARM_FILE = "alarm_settings.json"
@@ -54,6 +52,12 @@ st.set_page_config(
     page_icon="🎯",
     initial_sidebar_state="expanded"
 )
+
+# Initialize Supabase
+from supabase import create_client, Client
+SUPABASE_URL = st.secrets.get("SUPABASE_URL", "https://ocvbfykhhomsnupeljgm.supabase.co")
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jdmJmeWtoaG9tc251cGVsamdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkyMTg4ODgsImV4cCI6MjA3NDc5NDg4OH0.pkF3cl_18QVkbjyg_73PDELMNzDhLcJcM2s-7oEWHRg")
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # -------------------------------
 # PERSISTENT ALARM STORAGE
@@ -554,96 +558,212 @@ def apply_cartoon_styles():
 # -------------------------------
 # API HELPERS - UPDATED FOR YOUR DATABASE TABLES
 # -------------------------------
-def safe_json(resp):
-    try:
-        return resp.json()
-    except:
-        return {}
+def hash_password(password: str) -> str:
+    """Simple password hashing"""
+    return hashlib.sha256(password.encode()).hexdigest()
 
 def register_api(name, email, password):
     try:
-        resp = requests.post(f"{API_URL}/auth/register", 
-                            json={"name": name, "email": email, "password": password})
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        # Check if user already exists
+        existing = supabase.table("users").select("*").eq("email", email).execute()
+        if existing.data:
+            return {"success": False, "error": "User already exists with this email"}
+        
+        # Create user with hashed password
+        user_data = {
+            "name": name,
+            "email": email,
+            "password": hash_password(password),
+            "created_at": datetime.now().isoformat()
+        }
+        
+        result = supabase.table("users").insert(user_data).execute()
+        if result.data:
+            return {
+                "success": True, 
+                "user_id": result.data[0]["user_id"], 
+                "name": result.data[0]["name"],
+                "message": "Registration successful"
+            }
+        else:
+            return {"success": False, "error": "Registration failed"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def login_api(email, password):
     try:
-        resp = requests.post(f"{API_URL}/auth/login", 
-                            json={"email": email, "password": password})
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        hashed_password = hash_password(password)
+        result = supabase.table("users").select("*").eq("email", email).eq("password", hashed_password).execute()
+        
+        if result.data:
+            user_data = result.data[0]
+            return {
+                "success": True, 
+                "user_id": user_data["user_id"], 
+                "name": user_data["name"],
+                "message": "Login successful"
+            }
+        else:
+            return {"success": False, "error": "Invalid email or password"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def add_habit_api_backend(name, desc, user_id, target_minutes=25):
     try:
-        resp = requests.post(f"{API_URL}/habit/add", 
-                            json={
-                                "name": name, 
-                                "description": desc, 
-                                "user_id": user_id, 
-                                "target_minutes": target_minutes
-                            })
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        habit_data = {
+            "name": name,
+            "description": desc,
+            "user_id": user_id,
+            "created_at": datetime.now().isoformat()
+        }
+        
+        result = supabase.table("habits").insert(habit_data).execute()
+        
+        if result.data:
+            # Create today's log for the new habit
+            today = datetime.now().date().isoformat()
+            log_data = {
+                "habit_id": result.data[0]["habit_id"],
+                "user_id": user_id,
+                "date": today,
+                "completed": False
+            }
+            supabase.table("habit_logs").insert(log_data).execute()
+            
+            return {
+                "success": True,
+                "habit_id": result.data[0]["habit_id"],
+                "message": "Habit added successfully"
+            }
+        else:
+            return {"success": False, "error": "Failed to add habit"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def list_habits_api(user_id):
     try:
-        resp = requests.post(f"{API_URL}/habit/list", json={"user_id": user_id})
-        data = safe_json(resp)
-        return data.get("habits", []) if data.get("success") else []
-    except:
+        result = supabase.table("habits").select("*").eq("user_id", user_id).execute()
+        return result.data if result.data else []
+    except Exception as e:
         return []
 
 def complete_habit_api_backend(hid, user_id):
     try:
-        resp = requests.post(f"{API_URL}/habit/complete", 
-                            json={"habit_id": hid, "user_id": user_id})
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        # Update habit log for today
+        today = datetime.now().date().isoformat()
+        result = supabase.table("habit_logs")\
+            .update({"completed": True})\
+            .eq("habit_id", hid)\
+            .eq("user_id", user_id)\
+            .eq("date", today)\
+            .execute()
+        
+        return {"success": True, "message": "Habit completed successfully"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def remove_habit_api_backend(hid, user_id):
     try:
-        resp = requests.post(f"{API_URL}/habit/remove", 
-                            json={"habit_id": hid, "user_id": user_id})
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        # Remove habit and its logs
+        supabase.table("habit_logs").delete().eq("habit_id", hid).execute()
+        supabase.table("habits").delete().eq("habit_id", hid).execute()
+        
+        return {"success": True, "message": "Habit removed successfully"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def today_status_api(user_id):
     try:
-        resp = requests.post(f"{API_URL}/habit/today-status", json={"user_id": user_id})
-        return safe_json(resp)
-    except:
-        return {"success": False, "error": "Connection failed"}
+        today = datetime.now().date().isoformat()
+        
+        # Get today's habits with completion status
+        result = supabase.table("habit_logs")\
+            .select("*, habits(*)")\
+            .eq("user_id", user_id)\
+            .eq("date", today)\
+            .execute()
+        
+        habits = []
+        total_habits = 0
+        completed_habits = 0
+        
+        for log in result.data:
+            if log.get('habits'):
+                habit_data = log['habits']
+                total_habits += 1
+                completed = log.get('completed', False)
+                
+                if completed:
+                    completed_habits += 1
+                
+                habit_obj = {
+                    "habit_id": log["habit_id"],
+                    "name": habit_data["name"],
+                    "completed": completed,
+                    "target_minutes": 25,
+                    "description": habit_data.get("description", "")
+                }
+                
+                habits.append(habit_obj)
+        
+        return {
+            "success": True,
+            "total_habits": total_habits,
+            "completed_habits": completed_habits,
+            "habits": habits
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 def weekly_perf_api(user_id):
     """Get weekly performance from database"""
     try:
-        resp = requests.post(f"{API_URL}/habit/weekly-performance", json={"user_id": user_id})
-        data = safe_json(resp)
+        today = datetime.now().date()
+        start_of_week = today - timedelta(days=today.weekday())
+        end_of_week = start_of_week + timedelta(days=6)
         
-        if data.get("success"):
-            return data
-        else:
-            # Fallback to basic calculation
-            today = datetime.now()
-            week_start = today - timedelta(days=today.weekday())
-            week_end = week_start + timedelta(days=6)
+        result = supabase.table("habit_logs")\
+            .select("completed")\
+            .eq("user_id", user_id)\
+            .gte("date", start_of_week.isoformat())\
+            .execute()
+        
+        total_logs = len(result.data)
+        completed_logs = sum(1 for log in result.data if log.get('completed', False))
+        
+        completion_pct = (completed_logs / total_logs * 100) if total_logs > 0 else 0
+        
+        # Build daily breakdown
+        daily_breakdown = []
+        for i in range(7):
+            day_date = start_of_week + timedelta(days=i)
+            day_result = supabase.table("habit_logs")\
+                .select("completed")\
+                .eq("user_id", user_id)\
+                .eq("date", day_date.isoformat())\
+                .execute()
             
-            return {
-                "success": True,
-                "total_habits": 0,
-                "completed_habits": 0,
-                "completion_pct": 0,
-                "week_start": week_start.strftime('%Y-%m-%d'),
-                "week_end": week_end.strftime('%Y-%m-%d'),
-                "daily_breakdown": []
-            }
+            day_total = len(day_result.data)
+            day_completed = sum(1 for log in day_result.data if log.get('completed', False))
+            day_rate = round((day_completed / day_total * 100), 1) if day_total > 0 else 0
+            
+            daily_breakdown.append({
+                "date": day_date.isoformat(),
+                "day_name": day_date.strftime('%A'),
+                "total_habits": day_total,
+                "completed_habits": day_completed,
+                "completion_rate": day_rate
+            })
         
+        return {
+            "success": True,
+            "total_habits": total_logs,
+            "completed_habits": completed_logs,
+            "completion_pct": round(completion_pct, 1),
+            "week_start": start_of_week.isoformat(),
+            "week_end": end_of_week.isoformat(),
+            "daily_breakdown": daily_breakdown
+        }
     except Exception as e:
         print(f"Error getting weekly performance: {e}")
         today = datetime.now()
