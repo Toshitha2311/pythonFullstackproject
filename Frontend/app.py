@@ -580,14 +580,15 @@ def register_api(name, email, password):
         result = supabase.table("users").insert(user_data).execute()
         if result.data:
             return {
-                "success": True, 
-                "user_id": result.data[0]["user_id"], 
+                "success": True,
+                "user_id": result.data[0]["user_id"],
                 "name": result.data[0]["name"],
                 "message": "Registration successful"
             }
         else:
-            return {"success": False, "error": "Registration failed"}
+            return {"success": False, "error": "Registration failed - no data returned"}
     except Exception as e:
+        st.error(f"Registration error: {str(e)}")
         return {"success": False, "error": str(e)}
 
 def login_api(email, password):
@@ -1506,7 +1507,7 @@ def auth_page():
                     time.sleep(1)
                     st.rerun()
                 else:
-                    st.error("Registration failed")
+                    st.error(f"Registration failed: {result.get('error', 'Unknown error')}")
             else:
                 st.warning("Please fill in all fields")
     
