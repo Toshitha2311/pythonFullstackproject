@@ -10,11 +10,16 @@ import base64
 import numpy as np
 import math
 import threading
-import pygame
 import calendar
 import sqlite3
 import pickle
 import random
+
+try:
+    import pygame
+    PYGAME_AVAILABLE = True
+except ImportError:
+    PYGAME_AVAILABLE = False
 
 API_URL = "http://127.0.0.1:8000"
 
@@ -35,12 +40,12 @@ MOTIVATIONAL_QUOTES = [
     "🌈 Start your day with positivity and purpose!"
 ]
 
-# Initialize pygame mixer
-try:
-    pygame.mixer.init()
-    PYGAME_AVAILABLE = True
-except:
-    PYGAME_AVAILABLE = False
+# Initialize pygame mixer if available
+if PYGAME_AVAILABLE:
+    try:
+        pygame.mixer.init()
+    except:
+        PYGAME_AVAILABLE = False
 
 # Set page config must be the first Streamlit command
 st.set_page_config(
