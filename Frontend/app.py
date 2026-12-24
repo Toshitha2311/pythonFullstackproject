@@ -55,8 +55,16 @@ st.set_page_config(
 
 # Initialize Supabase
 from supabase import create_client, Client
-SUPABASE_URL = st.secrets.get("SUPABASE_URL", "https://ocvbfykhhomsnupeljgm.supabase.co")
-SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jdmJmeWtoaG9tc251cGVsamdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkyMTg4ODgsImV4cCI6MjA3NDc5NDg4OH0.pkF3cl_18QVkbjyg_73PDELMNzDhLcJcM2s-7oEWHRg")
+
+# Try to get secrets, with fallback
+try:
+    SUPABASE_URL = st.secrets["SUPABASE_URL"]
+    SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
+except KeyError:
+    # Fallback to hardcoded values
+    SUPABASE_URL = "https://ocvbfykhhomsnupeljgm.supabase.co"
+    SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jdmJmeWtoaG9tc251cGVsamdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkyMTg4ODgsImV4cCI6MjA3NDc5NDg4OH0.pkF3cl_18QVkbjyg_73PDELMNzDhLcJcM2s-7oEWHRg"
+
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # -------------------------------
